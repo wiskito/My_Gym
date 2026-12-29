@@ -104,7 +104,7 @@ function myRoutines(){
   ];
 }
 function defaults(){
-  return{app:'hierro',v:1,settings:{unit:'kg',rest:90,auto:true,sound:true,vibrate:true,wake:true,goal:5},lastBackup:0,active:null,timer:null,sessions:[],routines:myRoutines()};
+  return{app:'hierro',v:1,settings:{unit:'kg',rest:90,auto:true,sound:true,vibrate:true,wake:true,goal:5},lastBackup:0,active:null,timer:null,sessions:[],routines:myRoutines(),steps:{},stepGoal:8000,measures:[]};
 }
 /* Limpia cualquier dato leído (guardado o importado) */
 function clean(d){
@@ -112,11 +112,13 @@ function clean(d){
   const base=defaults(), str=(s,n=500)=>String(s??'').slice(0,n), int=(v,def)=>{const n=num(v);return n===null?def:Math.round(n)};
   const id=v=>/^[a-z0-9]{1,30}$/i.test(v)?v:uid();
   const tpl=e=>({id:id(e.id),name:str(e.name,80)||'Ejercicio',muscle:MUSCLES.includes(e.muscle)?e.muscle:'Otro',sets:Math.min(20,Math.max(1,int(e.sets,3))),repMin:int(e.repMin,8),repMax:int(e.repMax,12),notes:str(e.notes),rest:int(e.rest,0)});
-  const ses=s=>({id:id(s.id),routineId:str(s.routineId,30),name:str(s.name,80),start:num(s.start)||Date.now(),end:num(s.end)||num(s.start)||Date.now(),note:str(s.note,2000),
+  const ses=s=>({id:id(s.id),routineId:str(s.routineId,30),name:str(s.name,80),start:num(s.start)||Date.now(),end:num(s.end)||num(s.start)||Date.now(),note:str(s.note,2000),tired:Math.min(5,int(s.tired,0)),
     exercises:(s.exercises||[]).map(e=>({...tpl(e),sets:Math.min(20,Math.max(1,int(e.target,3))),target:int(e.target,3),note:str(e.note,2000),
       log:(e.log||[]).map(x=>({w:num(x.w),r:num(x.r),done:!!x.done}))}))});
   const s={...base.settings,...d.settings};
-  return{app:'hierro',v:1,settings:{unit:s.unit==='lb'?'lb':'kg',rest:Math.min(900,Math.max(15,int(s.rest,90))),auto:!!s.auto,sound:!!s.sound,vibrate:!!s.vibrate,wake:!!s.wake,goal:Math.min(7,Math.max(1,int(s.goal,4)))},
+  const steps={};Object.entries(d.steps||{}).forEach(([k,v])=>{if(/^\d{4}-\d{1,2}-\d{1,2}$/.test(k)&&num(v))steps[k]=Math.round(num(v))});
+  const measures=(Array.isArray(d.measures)?d.measures:[]).map(m=>{const o={t:num(m.t)||Date.now(),sex:m.sex==='m'?'m':'h'};MF.forEach(([k,,lo,hi])=>{const n=num(m[k]);o[k]=n===null?null:Math.min(hi,Math.max(lo,n))});return o}).sort((a,b)=>a.t-b.t);
+  return{app:'hierro',v:1,steps,stepGoal:Math.min(50000,Math.max(1000,int(d.stepGoal,8000))),measures,settings:{unit:s.unit==='lb'?'lb':'kg',rest:Math.min(900,Math.max(15,int(s.rest,90))),auto:!!s.auto,sound:!!s.sound,vibrate:!!s.vibrate,wake:!!s.wake,goal:Math.min(7,Math.max(1,int(s.goal,4)))},
     lastBackup:num(d.lastBackup)||0,routines:d.routines.map(r=>({id:id(r.id),name:str(r.name,80)||'Rutina',exercises:(r.exercises||[]).map(tpl)})),
     sessions:d.sessions.map(ses).sort((a,b)=>a.start-b.start),active:d.active?ses(d.active):null,
     timer:d.timer&&num(d.timer.end)?{end:num(d.timer.end),total:num(d.timer.total)||90}:null};
@@ -226,9 +228,9 @@ const MREG={Pecho:['pecS','pecM','pecI'],Espalda:['dor','med','lum'],Hombro:['de
 const regionsOf=e=>{const z=zoneOf(e.name);return (z?ZREG[z.zone]:MREG[e.muscle])||[]};
 const partOf=e=>zoneOf(e.name)?.zone||e.muscle;
 const HEAT=['#4a5361','#ffe066','#ff9f1c','#f0353b'];
-const level=n=>n<=0?0:n<3?1:n<6?2:3;
-function body(heat,width){
-  const half=v=>`<path d="${SKIN}" fill="#2b323d"/>`+SHAPES.filter(p=>p[1]===v).map(p=>`<path d="${p[2]}" fill="${HEAT[level(heat[p[0]]||0)]}" stroke="#161a20" stroke-width=".7"/>`).join('');
+const level=(n,t=[3,6])=>n<=0?0:n<t[0]?1:n<t[1]?2:3;
+function body(heat,width,t){
+  const half=v=>`<path d="${SKIN}" fill="#2b323d"/>`+SHAPES.filter(p=>p[1]===v).map(p=>`<path d="${p[2]}" fill="${HEAT[level(heat[p[0]]||0,t)]}" stroke="#161a20" stroke-width=".7"/>`).join('');
   const fig=(v,x)=>`<g transform="translate(${x})">${half(v)}<g transform="translate(100) scale(-1 1)">${half(v)}</g></g>`;
   return `<svg viewBox="0 0 200 210" style="display:block;width:100%;max-width:${width}px;margin:0 auto" role="img" aria-label="Mapa corporal, vista frontal y trasera">${fig(0,0)}${fig(1,100)}<g fill="#a4afbd" font-size="9" text-anchor="middle"><text x="50" y="207">Frente</text><text x="150" y="207">Espalda</text></g></svg>`;
 }
@@ -242,6 +244,145 @@ function heatMap(list,count,width=300,detail=true){
   <p class="mut sp" style="text-align:center;font-size:13px">Series: <span style="color:${HEAT[1]}">●</span> 1–2 <span style="color:${HEAT[2]}">●</span> 3–5 <span style="color:${HEAT[3]}">●</span> 6 o más</p>`;
 }
 const doneCount=e=>doneSets(e).length;
+
+/* ---------- Guía de técnica: [colocación, movimiento, error común] ---------- */
+const GUIDE={};
+`Jalón al pecho|Muslos sujetos y agarre algo más ancho que los hombros|Baja la barra al pecho llevando los codos abajo|Echarse muy atrás o tirar con impulso
+Dominadas asistidas|Rodillas en la plataforma y hombros lejos de las orejas|Sube hasta pasar la barbilla y baja controlando|Poner tanta ayuda que no haya esfuerzo
+Dominadas|Cuelga con brazos estirados y abdomen firme|Tira de los codos hacia las costillas hasta subir la barbilla|Balancearse o recortar el recorrido
+Jalón agarre estrecho|Agarre neutro y pecho alto|Lleva el agarre al pecho con los codos pegados|Encoger los hombros
+Pullover en polea|De pie, cadera algo flexionada y brazos casi estirados|Baja la barra en arco hasta los muslos|Doblar los codos y convertirlo en tríceps
+Remo con barra|Cadera atrás, tronco inclinado y espalda neutra|Lleva la barra hacia el ombligo|Redondear la espalda o dar tirones
+Remo en polea baja|Sentado, rodillas semiflexionadas y pecho alto|Tira al abdomen juntando las escápulas|Balancear el tronco
+Remo con mancuerna|Mano y rodilla apoyadas en el banco|Sube la mancuerna hacia la cadera|Girar el tronco
+Remo en máquina|Pecho contra el apoyo|Tira con los codos y aprieta la espalda|Despegar el pecho
+Remo en T|Cadera atrás y espalda neutra|Tira del agarre hacia el abdomen|Levantar el tronco en cada repetición
+Hiperextensiones|Apoyo a la altura de la cadera|Baja flexionando la cadera y sube hasta alinear el cuerpo|Arquear de más arriba
+Extensión lumbar en máquina|Espalda apoyada y cinturón ajustado|Extiende despacio y vuelve con control|Usar impulso
+Buenos días|Barra en la espalda con poco peso y rodillas semiflexionadas|Lleva la cadera atrás y vuelve|Redondear la espalda
+Curl inclinado con mancuernas|Banco a unos 60 grados y brazos colgando|Flexiona sin mover el codo|Adelantar los hombros
+Curl bayesian en polea|De espaldas a la polea baja, brazo algo atrás|Flexiona manteniendo el codo quieto|Mover el hombro
+Curl con barra agarre estrecho|De pie, manos más juntas que los hombros|Sube la barra sin mover los codos|Balancear la cadera
+Curl de bíceps con barra|De pie, codos pegados al cuerpo|Sube la barra y baja lento|Echar la espalda atrás
+Curl predicador|Axilas junto al borde del banco|Sube y baja hasta casi estirar|Dejar caer el peso abajo
+Curl concentrado|Sentado, codo apoyado en el muslo|Flexiona y aprieta arriba|Ayudarse con el hombro
+Curl en polea|De pie frente a la polea baja|Flexiona con los codos fijos|Adelantar los codos
+Curl martillo|Palmas enfrentadas|Sube sin girar las muñecas|Balancear las mancuernas
+Curl inverso con barra|Palmas hacia abajo y poco peso|Sube con las muñecas rectas|Doblar las muñecas
+Curl martillo en polea|Cuerda en polea baja, palmas enfrentadas|Sube con los codos fijos|Inclinarse atrás
+Press inclinado con mancuernas|Banco a 30 grados y escápulas juntas|Empuja arriba y baja hasta la altura del pecho|Subir demasiado el banco
+Press inclinado en máquina|Agarres a la altura del pecho superior|Empuja sin bloquear de golpe|Despegar la espalda
+Press inclinado con barra|Banco a 30 grados y pies firmes|Baja a la parte alta del pecho y empuja|Rebotar la barra
+Cruce de poleas de abajo arriba|Poleas bajas y un pie adelantado|Junta las manos a la altura de la cara|Doblar mucho los codos
+Press banca|Escápulas retraídas y pies firmes|Baja la barra al pecho y empuja; usa topes o ayuda|Rebotar o abrir los codos a 90 grados
+Press de pecho en máquina|Agarres a media altura del pecho|Empuja y vuelve con control|Encoger los hombros
+Contractora (pec deck)|Espalda apoyada y codos algo flexionados|Junta los brazos apretando el pecho|Abrir más de lo cómodo
+Aperturas en polea|Poleas a la altura del hombro|Cierra los brazos en arco|Convertirlo en un press
+Press con mancuernas|Banco plano y escápulas juntas|Baja a los lados del pecho y empuja|Chocar las mancuernas arriba
+Cruce de poleas de arriba abajo|Poleas altas y tronco algo inclinado|Junta las manos delante de la cadera|Usar el peso del cuerpo
+Fondos en paralelas|Tronco inclinado adelante|Baja hasta donde el hombro esté cómodo y empuja|Bajar demasiado
+Press declinado|Piernas sujetas y escápulas juntas|Baja a la parte baja del pecho; con ayuda|Entrenarlo sin topes ni ayuda
+Extensión de tríceps sobre la cabeza|Codos apuntando al frente y abdomen firme|Estira los brazos arriba|Arquear la espalda
+Press francés|Tumbado, brazos verticales|Baja hacia la frente doblando solo los codos|Abrir los codos
+Extensión con mancuerna tras nuca|Sentado, mancuerna sujeta con ambas manos|Baja tras la cabeza y estira|Forzar el hombro
+Extensión de tríceps en polea|Codos pegados al cuerpo|Estira hasta abajo y vuelve lento|Mover los codos
+Fondos asistidos|Rodillas en la plataforma y tronco erguido|Baja con control y empuja|Encoger los hombros
+Press banca agarre cerrado|Manos a la anchura de los hombros|Baja con codos cerca del cuerpo; con ayuda|Juntar demasiado las manos
+Patada de tríceps en polea|Tronco inclinado y brazo pegado|Estira el codo hacia atrás|Balancear el brazo
+Press militar con mancuernas|Mancuernas a la altura de los hombros|Empuja arriba sin arquear|Sacar las costillas
+Press de hombro en máquina|Espalda apoyada|Empuja y baja hasta la altura de las orejas|Separar la espalda
+Elevaciones frontales|De pie y abdomen firme|Sube hasta la altura del hombro|Usar impulso
+Elevaciones laterales|Codos algo flexionados|Sube hasta la altura de los hombros|Encoger el trapecio
+Elevaciones laterales en polea|Polea baja al lado contrario|Sube el brazo hasta el hombro|Inclinar mucho el cuerpo
+Elevaciones laterales en máquina|Ejes alineados con los hombros|Eleva empujando con los codos|Tirar con las manos
+Face pull|Cuerda a la altura de la cara|Tira hacia la frente separando las manos|Poner demasiado peso
+Pájaros con mancuernas|Tronco inclinado y espalda neutra|Abre los brazos hacia los lados|Levantar el tronco
+Contractora inversa|Pecho apoyado|Abre los brazos hacia atrás|Juntar de más las escápulas
+Sentadilla|Barra sobre la espalda alta, pies a la anchura de hombros y topes puestos|Baja flexionando cadera y rodillas y sube|Rodillas hacia dentro o talones levantados
+Prensa de piernas|Espalda y cadera apoyadas|Baja hasta donde la cadera no se despegue y empuja|Bloquear las rodillas de golpe
+Extensión de cuádriceps|Rodilla alineada con el eje|Estira y baja lento|Dar patadas
+Sentadilla hack|Espalda apoyada y pies algo adelantados|Baja con control y empuja|Despegar los talones
+Zancadas|Tronco erguido y paso largo|Baja la rodilla de atrás hacia el suelo y sube|Que la rodilla delantera se vaya hacia dentro
+Peso muerto rumano|Rodillas semiflexionadas y barra pegada|Lleva la cadera atrás hasta notar los isquios|Redondear la espalda
+Curl femoral|Rodillo sobre el talón|Flexiona y vuelve lento|Levantar la cadera
+Curl femoral sentado|Muslos sujetos|Flexiona hacia abajo y vuelve controlando|Soltar de golpe
+Peso muerto|Barra sobre el medio del pie y espalda neutra|Empuja el suelo y extiende cadera y rodillas|Separar la barra o curvar la espalda
+Hip thrust|Parte alta de la espalda en el banco|Sube la cadera apretando glúteos|Arquear la zona lumbar
+Sentadilla búlgara|Pie trasero en el banco|Baja vertical y empuja con la pierna delantera|Ponerse demasiado cerca del banco
+Patada de glúteo en polea|Tobillera y manos apoyadas|Lleva la pierna atrás|Arquear la espalda
+Abducción en máquina|Espalda apoyada|Separa las rodillas y vuelve lento|Usar rebote
+Elevación de gemelos|Antepié en el apoyo|Baja el talón y sube de puntillas|Rebotar
+Gemelos sentado|Peso sobre los muslos|Sube los talones y baja del todo|Recorrido corto
+Gemelos en prensa|Solo el antepié en la plataforma y seguros puestos|Empuja con los tobillos|Quitar los seguros
+Crunch en polea|De rodillas, cuerda junto a la cabeza|Enrolla el tronco hacia abajo|Tirar con los brazos
+Elevación de piernas|Espalda estable|Sube las piernas enrollando la pelvis|Balancearse
+Plancha|Codos bajo los hombros|Mantén el cuerpo recto respirando|Hundir la cadera
+Rueda abdominal|De rodillas, abdomen firme|Rueda hasta donde controles y vuelve|Hundir la zona lumbar`.split('\n').forEach(l=>{const[n,...g]=l.split('|');GUIDE[norm(n)]=g});
+function howModal(name){
+  const g=GUIDE[norm(name)];
+  openModal(`<h3>${esc(name)}</h3>${g?`<h2>Colocación</h2><p>${g[0]}</p><h2>Movimiento</h2><p>${g[1]}</p><h2>Error común</h2><p>${g[2]}</p><p class="mut sp">Empieza con poco peso. Si notas dolor, para y consulta al monitor.</p>`:'<p class="mut sp">No tengo guía para este ejercicio.</p>'}
+  <p class="sp"><a style="color:var(--acc)" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent('técnica '+name)}">Buscar vídeos (necesita internet) ↗</a></p><button class="big sp" data-a="close">Cerrar</button>`);
+}
+
+/* ---------- Semana y fatiga ---------- */
+const weekStart=(t=Date.now())=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d};
+const allSes=()=>db.active?[...db.sessions,db.active]:db.sessions;
+const LONG=['Espalda','Cuádriceps','Isquios','Glúteo'];
+/* Estimación: cada serie pesa 1 y se desvanece de forma lineal en 72 h (grupos grandes) o 48 h. 10 series recientes = 100 % */
+function fatigue(m){
+  const win=(LONG.includes(m)?72:48)*36e5;let load=0;
+  allSes().forEach(s=>{const age=Math.max(0,Date.now()-(s.end||Date.now()));if(age<win)load+=s.exercises.filter(e=>e.muscle===m).reduce((a,e)=>a+doneSets(e).length,0)*(1-age/win)});
+  return Math.min(100,Math.round(load*10));
+}
+function streak(){
+  const count=w=>{const end=new Date(w);end.setDate(end.getDate()+7);return new Set(db.sessions.filter(s=>s.start>=w&&s.start<end).map(s=>dayKey(s.start))).size};
+  const w=weekStart();let n=count(w)>=db.settings.goal?1:0;
+  for(;;){w.setDate(w.getDate()-7);if(count(w)<db.settings.goal)return n;n++}
+}
+function vSummary(){
+  const from=weekStart(),ss=allSes().filter(s=>s.start>=from),ex_=ss.flatMap(s=>s.exercises),heat={},m={};
+  ex_.forEach(e=>{const n=doneSets(e).length;if(!n)return;regionsOf(e).forEach(k=>heat[k]=(heat[k]||0)+n);m[e.muscle]=(m[e.muscle]||0)+n});
+  const groups=MUSCLES.filter(x=>x!=='Otro'),missing=groups.filter(x=>!m[x]);
+  const days=new Set(ss.filter(s=>s.exercises.some(e=>doneSets(e).length)).map(s=>dayKey(s.start))).size;
+  const today=dayKey(Date.now()),st=db.steps[today]||0,last7=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-i);return db.steps[dayKey(d)]}).filter(Boolean);
+  const tired=[...db.sessions].reverse().find(s=>s.tired);
+  return `<div class="stats"><div><b>${days}/${db.settings.goal}</b><span class="mut">días</span></div><div><b>${ex_.reduce((a,e)=>a+doneSets(e).length,0)}</b><span class="mut">series</span></div><div><b>${streak()}</b><span class="mut">semanas de racha</span></div></div>
+  <h2>Esta semana</h2><div class="card">${body(heat,300,[6,12])}<p class="mut sp" style="text-align:center">Series: <span style="color:${HEAT[1]}">●</span> 1–5 <span style="color:${HEAT[2]}">●</span> 6–11 <span style="color:${HEAT[3]}">●</span> 12 o más</p>
+  <div class="row wrap sp">${groups.filter(x=>m[x]).map(x=>`<span class="chip">${x}: ${m[x]}</span>`).join('')}</div>${missing.length?`<p class="mut sp">Sin entrenar aún: ${missing.join(', ')}.</p>`:''}</div>
+  <h2>Fatiga muscular estimada</h2><div class="card">${groups.map(x=>{const f=fatigue(x),c=f<35?'#4ade80':f<70?HEAT[2]:HEAT[3];return `<div class="sp"><div class="row"><span class="grow">${x}</span><b>${f} %</b><span class="mut" style="width:92px;text-align:right">${f<35?'Recuperado':f<70?'Cargado':'Muy cargado'}</span></div><div style="height:8px;background:var(--bg);border-radius:4px"><div style="height:8px;width:${f}%;background:${c};border-radius:4px"></div></div></div>`}).join('')}
+  <p class="mut sp">Es un cálculo orientativo según tus series y el tiempo que ha pasado, no una medición del músculo.${tired?` Tu último cansancio anotado: <b>${tired.tired}/5</b> (${date(tired.start)}).`:''}</p></div>
+  <h2>Pasos</h2><div class="card"><label style="margin:0">Pasos de hoy (cópialos de Huawei Salud)<input inputmode="numeric" data-i="steps" value="${st||''}" placeholder="0"></label>
+  <p class="mut sp">Objetivo: ${fmt(db.stepGoal)} · Media de los días anotados (7 días): ${last7.length?fmt(last7.reduce((a,b)=>a+b,0)/last7.length,0):'—'}</p>
+  <label>Objetivo diario<input inputmode="numeric" data-i="stepgoal" value="${db.stepGoal}"></label></div>`;
+}
+
+/* ---------- Avatar ---------- */
+const MF=[['height','Altura (cm)',120,230,170],['weight','Peso (kg)',35,250,70],['chest','Pecho (cm)',60,170,95],['waist','Cintura (cm)',50,180,82],['hips','Cadera (cm)',60,180,97],['arm','Brazo (cm)',18,70,31],['thigh','Muslo (cm)',30,100,55]];
+function avatar(m,heat){
+  const v=k=>m[k]??MF.find(f=>f[0]===k)[4];
+  /* las diferencias respecto a la media se amplían para que los cambios se vean */
+  const amp=k=>{const d=MF.find(f=>f[0]===k)[4];return Math.max(d*.55,d+(v(k)-d)*1.7)};
+  const h=v('height'),k=170/h; /* anchos relativos a la altura */
+  const bulk=(v('weight')/((h/100)**2))/23;
+  const ch=amp('chest')*k*.23,wa=amp('waist')*k*.21,hi=amp('hips')*k*.22,ar=amp('arm')*k*.34,th=Math.min(34,amp('thigh')*k*.34),sh=ch+(m.sex==='m'?3:8),n=5+2*bulk;
+  const c=r=>HEAT[level(heat[r]||0,[12,30])],mus=(r,x,y,rx,ry)=>heat[r]?`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${c(r)}" opacity=".9"/>`:'';
+  const half=`<path fill="#8a97a8" d="M80 40L${80-n} 40L${80-n} 54Q${80-sh} 57 ${80-sh-3} 70L${80-ch} 92Q${80-wa} 120 ${80-wa} 135Q${80-hi} 150 ${80-hi} 168L${80-hi+1} 185L80 185Z"/>
+  <path stroke="#8a97a8" stroke-linecap="round" fill="none" stroke-width="${ar}" d="M${80-sh+2} 70L${80-sh-7} 115"/><path stroke="#8a97a8" stroke-linecap="round" fill="none" stroke-width="${ar*.72}" d="M${80-sh-7} 115L${80-sh-12} 162"/>
+  <path stroke="#8a97a8" stroke-linecap="round" fill="none" stroke-width="${th}" d="M${80-th/2-1} 180L${80-th/2-3} 232"/><path stroke="#8a97a8" stroke-linecap="round" fill="none" stroke-width="${th*.66}" d="M${80-th/2-3} 232L${80-th/2-4} 292"/>
+  ${mus('pecM',80-ch*.48,82,ch*.45,9)}${mus('delL',80-sh+3,68,7,9)}${mus('bicC',80-sh-3,92,ar*.33,15)}${mus('abs',80-wa*.3,118,wa*.27,21)}${mus('cua',80-th/2-2,205,th*.33,22)}${mus('gem',80-th/2-3,255,th*.22,17)}`;
+  return `<svg viewBox="0 0 160 310" style="width:100%;height:auto" role="img" aria-label="Avatar según tus medidas"><circle cx="80" cy="25" r="17" fill="#8a97a8"/>${half}<g transform="translate(160) scale(-1 1)">${half}</g></svg>`;
+}
+function vBody(){
+  const ms=db.measures,cur=ms.at(-1),first=ms[0],heat={};
+  db.sessions.filter(s=>Date.now()-s.start<30*864e5).forEach(s=>s.exercises.forEach(e=>{const n=doneSets(e).length;regionsOf(e).forEach(k=>heat[k]=(heat[k]||0)+n)}));
+  heat.pecM=(heat.pecM||0)+(heat.pecS||0)+(heat.pecI||0);heat.delL=(heat.delL||0)+(heat.delA||0);heat.bicC=(heat.bicC||0)+(heat.bicL||0);
+  return `${cur?`<div class="card"><div class="row" style="align-items:flex-start">${ms.length>1?`<div class="grow" style="text-align:center">${avatar(first,{})}<span class="mut">Inicio<br>${date(first.t)}</span></div>`:''}<div class="grow" style="text-align:center;max-width:220px;margin:0 auto">${avatar(cur,heat)}<span class="mut">Ahora<br>${date(cur.t)}</span></div></div>
+  ${ms.length>1?`<div class="row wrap sp">${MF.slice(1).filter(([k])=>cur[k]!==null&&first[k]!==null).map(([k,l])=>`<span class="chip">${l.split(' ')[0]}: ${cur[k]-first[k]>0?'+':''}${fmt(cur[k]-first[k],1)}</span>`).join('')}</div>`:''}
+  <p class="mut sp">La forma cambia cuando actualizas tus medidas. Los cambios se exageran un poco para que se noten. Los colores muestran lo entrenado de frente en los últimos 30 días; la espalda se ve en Resumen.</p></div>`:'<div class="card">Guarda tus medidas y aparecerá tu avatar.</div>'}
+  <form id="mf" class="card"><h3>Mis medidas</h3><label>Silueta<select name="sex"><option value="h">Hombre</option><option value="m" ${cur?.sex==='m'?'selected':''}>Mujer</option></select></label>
+  ${MF.map(([k,l,lo,hi])=>`<label>${l}<input name="${k}" type="number" step="0.1" inputmode="decimal" min="${lo}" max="${hi}" value="${cur?.[k]??''}" ${k==='height'||k==='weight'?'required':''}></label>`).join('')}
+  <button class="big pri sp">Guardar medidas</button><p class="mut sp">Mídete cada 2–4 semanas, en condiciones parecidas. Lo que dejes vacío usa un valor medio.</p></form>`;
+}
 
 /* ---------- Interfaz ---------- */
 let tab='train', editing=null, calMonth=new Date(), calDay=null, chartEx=null, metric='rm';
@@ -259,7 +400,7 @@ function vTrain(){
     const n=new Set(db.sessions.filter(s=>s.start>=week).map(s=>dayKey(s.start))).size;
     const last=db.sessions.at(-1), idx=last?db.routines.findIndex(r=>r.id===last.routineId):-1;
     const next=db.routines.length?db.routines[(idx+1)%db.routines.length].id:null;
-    return `<h1>Entrenar</h1><p class="mut">Esta semana: <b>${n} de ${db.settings.goal}</b> días</p>
+    return `<h1>Entrenar</h1>${backupCard()}<p class="mut">Esta semana: <b>${n} de ${db.settings.goal}</b> días</p>
     ${db.routines.map(r=>`<div class="card"><div class="row"><h3 class="grow">${esc(r.name)}</h3>${r.id===next?'<span class="chip">Te toca</span>':''}</div>
       <p class="mut">${r.exercises.map(e=>esc(e.name)).join(' · ')||'Sin ejercicios'}</p>
       ${heatMap(r.exercises,e=>e.sets,170,false)}
@@ -275,6 +416,22 @@ function vTrain(){
   <label>Notas de la sesión<textarea data-i="snote">${esc(a.note)}</textarea></label>
   <button class="big pri sp" data-a="finish">Terminar entrenamiento</button>`;
 }
+/* Progresión: si la última vez se hicieron todas las series objetivo al máximo de repeticiones, propone subir peso */
+function progressTip(e,last){
+  if(!last||e.name==='Plancha'||/asistid/i.test(e.name))return '';
+  const top=Math.max(...last.sets.map(x=>x.w||0)),work=last.sets.filter(x=>(x.w||0)===top);
+  if(!top||work.length<e.target||!work.every(x=>x.r>=e.repMax))return '';
+  const lb=db.settings.unit==='lb',step=LEG.includes(e.muscle)?(lb?10:5):(lb?5:2.5);
+  return `<p class="sp" style="border:1px solid var(--acc);border-radius:12px;padding:10px">⬆️ <b>Toca subir peso:</b> prueba con ${fmt(toU(top)+step)} ${db.settings.unit}. La última vez hiciste todas las series a ${e.repMax} reps o más.</p>`;
+}
+/* Aviso de copia: 14 días desde la última (o desde la primera sesión si nunca se ha exportado) */
+let snooze=false;
+function backupCard(){
+  const since=db.lastBackup||db.sessions[0]?.start;
+  if(snooze||!db.sessions.length||Date.now()-since<14*864e5)return '';
+  return `<section class="card" style="border:2px solid var(--gold)"><h3>💾 Haz una copia de seguridad</h3><p class="mut">${db.lastBackup?'La última fue el '+date(db.lastBackup):'Todavía no has exportado ninguna'}.</p>
+  <div class="row sp"><button class="grow pri" data-a="expjson">Exportar ahora</button><button data-a="later">Más tarde</button></div></section>`;
+}
 function cardEx(e,i){
   const h=historyOf(e.name),last=h.at(-1),pr=prOf(e);
   return `<section class="card">
@@ -282,13 +439,14 @@ function cardEx(e,i){
   <div class="row"><div class="grow"><p>🎯 <b>${esc(partOf(e))}</b></p><p class="mut">${esc(e.muscle)} · ${e.target} × ${e.repMin}–${e.repMax} reps</p></div><div style="width:96px">${heatMap([e],()=>6,96,false)}</div></div>
   ${e.notes?`<p class="mut">💡 ${esc(e.notes)}</p>`:''}
   <p class="mut">${last?`Última vez: ${date(last.t)}${last.note?' · «'+esc(last.note)+'»':''}`:'Primera vez: sin datos anteriores'}</p>
+  ${progressTip(e,last)}
   <div class="grid cols sp"><span>PESO (${db.settings.unit})</span><span>REPS</span><span>HECHA</span></div>
   ${e.log.map((s,j)=>{const p=last&&(last.sets[j]||last.sets.at(-1));return `<div class="set ${s.done?'done':''}">
     <div class="row"><b>${j+1}</b><button class="prev grow" data-a="copy" data-e="${i}" data-s="${j}" ${p?'':'disabled'}>${p?`Anterior: ${wtxt(p.w||0)} × ${p.r} ⤵`:'Anterior: —'}</button>${pr.idx===j?'<span class="chip pr">🏆 PR peso</span>':''}<button class="prev" data-a="delset" data-e="${i}" data-s="${j}" aria-label="Quitar serie ${j+1}">✕</button></div>
     <div class="grid"><input inputmode="decimal" aria-label="Peso serie ${j+1}" data-i="w" data-e="${i}" data-s="${j}" value="${s.w===null?'':round(toU(s.w))}" placeholder="${p?round(toU(p.w||0)):'0'}">
     <input inputmode="numeric" aria-label="Repeticiones serie ${j+1}" data-i="r" data-e="${i}" data-s="${j}" value="${s.r??''}" placeholder="${p?p.r:e.repMin}">
     <button class="ck" data-a="check" data-e="${i}" data-s="${j}" aria-pressed="${s.done}" aria-label="Completar serie ${j+1}">✓</button></div></div>`}).join('')}
-  <div class="row sp"><button class="grow" data-a="addset" data-e="${i}">+ Serie</button><button class="grow" data-a="alt" data-e="${i}">⇄ Alternativas</button></div>
+  <div class="row sp"><button class="grow" data-a="addset" data-e="${i}">+ Serie</button><button class="grow" data-a="alt" data-e="${i}">⇄ Alternativas</button></div><button class="big sp" data-a="how" data-v="${esc(e.name)}">❓ Cómo se hace</button>
   <label>Nota rápida<input data-i="enote" data-e="${i}" value="${esc(e.note)}" placeholder="Sensaciones, ajuste de la máquina…"></label>
   </section>`;
 }
@@ -303,7 +461,7 @@ function vRoutines(){
   <h2>Ejercicios</h2>
   ${coverCard(r.exercises)}
   ${r.exercises.map((e,i)=>`<div class="card"><h3>${esc(e.name)}</h3><p class="mut">${esc(e.muscle)} · ${e.sets} × ${e.repMin}–${e.repMax}${e.rest?' · descanso '+clock(e.rest):''}</p>${e.notes?`<p class="mut">💡 ${esc(e.notes)}</p>`:''}
-    <div class="row sp"><button data-a="move" data-e="${i}" data-v="-1" aria-label="Subir" ${i?'':'disabled'}>↑</button><button data-a="move" data-e="${i}" data-v="1" aria-label="Bajar" ${i<r.exercises.length-1?'':'disabled'}>↓</button><button class="grow" data-a="exform" data-e="${i}">Editar</button><button class="bad" data-a="delre" data-e="${i}">Borrar</button></div><button class="big sp" data-a="alt" data-e="${i}">⇄ Alternativas</button></div>`).join('')}
+    <div class="row sp"><button data-a="move" data-e="${i}" data-v="-1" aria-label="Subir" ${i?'':'disabled'}>↑</button><button data-a="move" data-e="${i}" data-v="1" aria-label="Bajar" ${i<r.exercises.length-1?'':'disabled'}>↓</button><button class="grow" data-a="exform" data-e="${i}">Editar</button><button class="bad" data-a="delre" data-e="${i}">Borrar</button></div><button class="big sp" data-a="alt" data-e="${i}">⇄ Alternativas</button><button class="big sp" data-a="how" data-v="${esc(e.name)}">❓ Cómo se hace</button></div>`).join('')}
   <button class="big pri" data-a="exform" data-e="-1">+ Añadir ejercicio</button>`;
 }
 let formCtx=null;
@@ -319,9 +477,13 @@ function exForm(e,ctx){
   <div class="row sp"><button type="button" class="grow" data-a="close">Cancelar</button><button class="grow pri">Guardar</button></div></form>`);
 }
 
+let sub='week';
 function vProgress(){
+  return `<h1>Progreso</h1><div class="seg" style="margin-bottom:12px">${[['week','Resumen'],['body','Mi cuerpo'],['hist','Historial']].map(([k,l])=>`<button data-a="sub" data-v="${k}" class="${sub===k?'on':''}">${l}</button>`).join('')}</div>${({week:vSummary,body:vBody,hist:vHistory})[sub]()}`;
+}
+function vHistory(){
   const names=new Map();db.sessions.forEach(s=>s.exercises.forEach(e=>names.set(norm(e.name),e.name)));
-  if(!names.size)return `<h1>Progreso</h1><div class="card">Aún no hay sesiones. Termina tu primer entrenamiento y aquí verás tu historial y tus gráficos.</div>`;
+  if(!names.size)return `<div class="card">Aún no hay sesiones. Termina tu primer entrenamiento y aquí verás tu historial y tus gráficos.</div>`;
   if(!names.has(chartEx))chartEx=norm(db.sessions.at(-1).exercises[0].name);
   const h=historyOf(names.get(chartEx));
   const y=calMonth.getFullYear(),m=calMonth.getMonth(),days=new Date(y,m+1,0).getDate(),off=(new Date(y,m,1).getDay()+6)%7;
@@ -330,8 +492,7 @@ function vProgress(){
   for(let d=1;d<=days;d++){const k=y+'-'+(m+1)+'-'+d;cal+=`<button data-a="day" data-v="${k}" class="${marked.has(k)?'has':''} ${calDay===k?'sel':''}">${d}</button>`}
   const list=db.sessions.filter(s=>calDay?dayKey(s.start)===calDay:new Date(s.start).getMonth()===m&&new Date(s.start).getFullYear()===y).reverse();
   const total=db.sessions.reduce((a,s)=>a+sesVol(s),0);
-  return `<h1>Progreso</h1>
-  <div class="stats"><div><b>${db.sessions.length}</b><span class="mut">sesiones</span></div><div><b>${fmt(toU(total)/(toU(total)>=10000?1000:1),1)}${toU(total)>=10000?'k':''}</b><span class="mut">${db.settings.unit} totales</span></div><div><b>${new Set(db.sessions.filter(s=>Date.now()-s.start<30*864e5).map(s=>dayKey(s.start))).size}</b><span class="mut">días (30 d)</span></div></div>
+  return `<div class="stats"><div><b>${db.sessions.length}</b><span class="mut">sesiones</span></div><div><b>${fmt(toU(total)/(toU(total)>=10000?1000:1),1)}${toU(total)>=10000?'k':''}</b><span class="mut">${db.settings.unit} totales</span></div><div><b>${new Set(db.sessions.filter(s=>Date.now()-s.start<30*864e5).map(s=>dayKey(s.start))).size}</b><span class="mut">días (30 d)</span></div></div>
   <h2>Evolución</h2><div class="card"><select data-i="chartex" aria-label="Ejercicio">${[...names].sort((a,b)=>a[1].localeCompare(b[1])).map(([k,n])=>`<option value="${esc(k)}" ${k===chartEx?'selected':''}>${esc(n)}</option>`).join('')}</select>
   <div class="seg sp">${[['rm','1RM est.'],['max','Peso máx.'],['vol','Volumen']].map(([k,l])=>`<button data-a="metric" data-v="${k}" class="${metric===k?'on':''}">${l}</button>`).join('')}</div>${chart(h)}</div>
   <h2>Historial</h2><div class="card"><div class="row"><button data-a="month" data-v="-1" aria-label="Mes anterior">‹</button><b class="grow" style="text-align:center">${calMonth.toLocaleDateString('es-ES',{month:'long',year:'numeric'})}</b><button data-a="month" data-v="1" aria-label="Mes siguiente">›</button></div><div class="cal sp">${cal}</div></div>
@@ -478,14 +639,18 @@ const A={
     const pending=a.exercises.reduce((t,e)=>t+e.log.filter(s=>!s.done&&(s.w!==null||s.r!==null)).length,0);
     openModal(`<h3>Terminar entrenamiento</h3><p class="mut">${n} series · ${wtxt(sesVol(a))}</p>${pending?`<p class="bad">${pending} series con datos sin marcar no se guardarán.</p>`:''}
     <label>Duración (minutos)<input id="dur" type="number" inputmode="numeric" min="1" value="${Math.max(1,Math.round((Date.now()-a.start)/60000))}"></label>
+    <label>¿Cómo de cansado estás?<select id="tired"><option value="0">Sin anotar</option><option value="1">1 · Fresco</option><option value="2">2 · Bien</option><option value="3">3 · Normal</option><option value="4">4 · Cansado</option><option value="5">5 · Agotado</option></select></label>
     <div class="row sp"><button class="grow" data-a="close">Seguir</button><button class="grow pri" data-a="savefinish">Guardar</button></div>`)},
   savefinish(){
-    const a=db.active;a.end=a.start+Math.max(1,num($('#dur').value)||1)*60000;
+    const a=db.active;a.tired=+$('#tired').value;a.end=a.start+Math.max(1,num($('#dur').value)||1)*60000;
     a.exercises=a.exercises.map(e=>({...e,log:doneSets(e)})).filter(e=>e.log.length);
     const prs=a.exercises.filter(e=>{const p=prOf(e,a.start);return p.w||p.v}).length;
     db.sessions.push(a);db.active=null;closeModal();stopRest();render();scrollTo(0,0);wakeLock();
     toast(prs?`Guardado 💪 Récords en ${prs} ejercicio(s)`:'Entrenamiento guardado 💪')},
   close(){closeModal()},
+  later(){snooze=true;render()},
+  how(n){howModal(n)},
+  sub(v){sub=v;render()},
   suggest(name){
     const t=fromLib(zoneOf(name),name);
     if(tab==='train'&&db.active)db.active.exercises.push(liveEx(t));else curR().exercises.push(t);
@@ -545,6 +710,8 @@ document.addEventListener('input',ev=>{
   else if(k==='rname')curR().name=v;
   else if(k==='rest'){const n=num(v);if(n>=15&&n<=900)db.settings.rest=Math.round(n)}
   else if(k==='goal'){const n=num(v);if(n>=1&&n<=7)db.settings.goal=Math.round(n)}
+  else if(k==='steps'){const n=num(v),d=dayKey(Date.now());if(n)db.steps[d]=Math.round(n);else delete db.steps[d]}
+  else if(k==='stepgoal'){const n=num(v);if(n>=1000&&n<=50000)db.stepGoal=Math.round(n)}
   else if(k==='chartex'){chartEx=v;return render()}
   save();
 });
@@ -555,7 +722,12 @@ document.addEventListener('change',ev=>{
 });
 document.addEventListener('focusin',ev=>{if(ev.target.matches('.grid input'))ev.target.select()});
 document.addEventListener('submit',ev=>{
-  ev.preventDefault();if(ev.target.id!=='exf')return;
+  ev.preventDefault();
+  if(ev.target.id==='mf'){
+    const f=Object.fromEntries(new FormData(ev.target)),o={t:Date.now(),sex:f.sex};MF.forEach(([k])=>o[k]=num(f[k]));
+    const l=db.measures.at(-1);if(l&&dayKey(l.t)===dayKey(o.t))db.measures[db.measures.length-1]=o;else db.measures.push(o);
+    save();render();scrollTo(0,0);return toast('Medidas guardadas ✓')}
+  if(ev.target.id!=='exf')return;
   const f=Object.fromEntries(new FormData(ev.target));
   const d={name:f.name.trim(),muscle:f.muscle,sets:Math.round(+f.sets),repMin:Math.round(+f.repMin),repMax:Math.round(+f.repMax),rest:Math.round(+f.rest||0),notes:f.notes.trim()};
   if(!d.name)return toast('Ponle un nombre');
